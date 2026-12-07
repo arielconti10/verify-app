@@ -395,6 +395,24 @@ class AcceptanceTests(unittest.TestCase):
         self.assertEqual(result["assets"][0]["feature"], "search-open")
         self.assertEqual(result["assets"][0]["entry"], "Toolbar button")
 
+    def test_uniform_blank_screenshot_warns_and_reject_blank_fails(self):
+        e.save(self.folder, self.record)
+        with patch.object(e, "inspect", return_value={"width": 2880, "height": 1800, "uniform": True}):
+            res = e.validate(self.folder)
+            self.assertEqual(res["status"], "pass")
+            self.assertTrue(any("blank or uniform" in w for w in res.get("warnings", [])))
+            with self.assertRaisesRegex(ValueError, "blank or uniform"):
+                e.validate(self.folder, reject_blank=True)
+
+    def test_scroll_and_pathname_metrics_validated_and_surfaced(self):
+        self.item["after"] = {**METRICS, "scrollX": 0, "scrollY": 320, "pathname": "/settings"}
+        res = self.check()
+        self.assertEqual(res["assets"][0]["scroll"], [0, 320])
+        self.assertEqual(res["assets"][0]["pathname"], "/settings")
+        self.item["after"] = {**METRICS, "scrollY": -5}
+        with self.assertRaisesRegex(ValueError, "scrollY"):
+            self.check()
+
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
 class MediaTests(unittest.TestCase):
@@ -431,6 +449,25 @@ class MediaTests(unittest.TestCase):
 
             e.inspect(make("valid.png", "2880x1800"), "screenshot")
             e.inspect(make("valid.mp4", "2880x1800"), "video")
+            uniform_info = e.inspect(folder / "valid.png", "screenshot")
+            self.assertTrue(uniform_info["uniform"])
+            patterned = folder / "patterned.png"
+            e.run(
+                [
+                    "ffmpeg",
+                    "-nostdin",
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=s=2880x1800:r=1",
+                    "-frames:v",
+                    "1",
+                    str(patterned),
+                ]
+            )
+            self.assertFalse(e.inspect(patterned, "screenshot")["uniform"])
             with self.assertRaisesRegex(ValueError, "dimensions"):
                 e.inspect(make("small.png", "1440x900"), "screenshot")
             with self.assertRaisesRegex(ValueError, "60 fps"):

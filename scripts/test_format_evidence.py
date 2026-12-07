@@ -321,6 +321,63 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(code, 0)
         validate.assert_called_once_with(self.root, checkout=checkout_dir)
 
+    def test_scroll_pathname_and_blank_warnings_surfaced(self):
+        change_pair = {
+            "kind": "change",
+            "label": "Header spacing",
+            "before": "before.png",
+            "after": "after.png",
+            "before_label": "main",
+            "after_label": "branch",
+        }
+        validated = {
+            "assets": [
+                {"path": "before.png", "sha256": "a" * 64, "scroll": [0, 0], "pathname": "/home"},
+                {"path": "after.png", "sha256": "b" * 64, "scroll": [0, 480], "pathname": "/about"},
+            ],
+            "warnings": ["Screenshot appears blank or uniform single color: after.png"],
+        }
+        with patch.object(f.evidence, "validate", return_value=validated):
+            result = f.prepare({"comparisons": [change_pair]}, self.root, "")
+        warnings = result.get("warnings", [])
+        self.assertTrue(any("blank or uniform" in w for w in warnings))
+        self.assertTrue(any("Scroll position differs" in w for w in warnings))
+        self.assertTrue(any("Page pathname differs" in w for w in warnings))
+
+    def test_visually_identical_reencoded_pngs_rejected_and_large_shift_warns(self):
+        before = self.root / "before.png"
+        after = self.root / "after.png"
+        before.write_bytes(b"\x89PNG\r\n\x1a\n1")
+        after.write_bytes(b"\x89PNG\r\n\x1a\n2")
+        pair = {
+            "kind": "action",
+            "label": "Click toggle",
+            "before": "before.png",
+            "after": "after.png",
+            "before_label": "Off",
+            "after_label": "On",
+        }
+        validated = {
+            "assets": [
+                {"path": "before.png", "sha256": "a" * 64},
+                {"path": "after.png", "sha256": "b" * 64},
+            ]
+        }
+        same_rgb = bytes([10, 20, 30]) * (f.evidence.SAMPLE_SIZE[0] * f.evidence.SAMPLE_SIZE[1])
+        diff_rgb = bytes([240, 230, 220]) * (f.evidence.SAMPLE_SIZE[0] * f.evidence.SAMPLE_SIZE[1])
+        with (
+            patch.object(f.evidence, "validate", return_value=validated),
+            patch.object(f.evidence, "sample_rgb", side_effect=[same_rgb, same_rgb]),
+        ):
+            with self.assertRaisesRegex(ValueError, "visually identical"):
+                f.prepare({"comparisons": [pair]}, self.root, "")
+        with (
+            patch.object(f.evidence, "validate", return_value=validated),
+            patch.object(f.evidence, "sample_rgb", side_effect=[same_rgb, diff_rgb]),
+        ):
+            result = f.prepare({"comparisons": [pair]}, self.root, "")
+        self.assertTrue(any("differ across 100.0%" in w for w in result.get("warnings", [])))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -73,6 +73,37 @@ def merge_metadata(label, manifest_value, before_value, after_value, validator):
     return values[0]
 
 
+def is_png_file(path):
+    if not path.is_file():
+        return False
+    try:
+        with path.open("rb") as source:
+            return source.read(8) == b"\x89PNG\r\n\x1a\n"
+    except OSError:
+        return False
+
+
+def compare_png_pixels(before, after):
+    if not (is_png_file(before) and is_png_file(after)):
+        return None
+    left = evidence.sample_rgb(before, "screenshot")
+    right = evidence.sample_rgb(after, "screenshot")
+    if len(left) != evidence.SAMPLE_BYTES or len(right) != evidence.SAMPLE_BYTES:
+        return None
+    if left == right:
+        return {"identical": True, "changed_percent": 0.0}
+    pixels = evidence.SAMPLE_SIZE[0] * evidence.SAMPLE_SIZE[1]
+    changed = 0
+    for i in range(0, evidence.SAMPLE_BYTES, 3):
+        if (
+            abs(left[i] - right[i]) > 8
+            or abs(left[i + 1] - right[i + 1]) > 8
+            or abs(left[i + 2] - right[i + 2]) > 8
+        ):
+            changed += 1
+    return {"identical": False, "changed_percent": round(100.0 * changed / pixels, 1)}
+
+
 def prepare(manifest, base, body, checkout=None):
     pairs = manifest.get("comparisons")
     evidence.require(isinstance(pairs, list) and pairs, "Provide a nonempty comparisons list")
@@ -108,6 +139,7 @@ def prepare(manifest, base, body, checkout=None):
     }
     asset_records = {}
     checkouts = {}
+    warnings = []
     with ExitStack() as stack:
         for folder in sorted({p.parent for p in paths}):
             lock = stack.enter_context((folder / ".capture.lock").open("a"))
@@ -124,6 +156,9 @@ def prepare(manifest, base, body, checkout=None):
                 asset_records[(folder, name_key)] = item
             if "checkout" in result:
                 checkouts[folder] = result["checkout"]
+            for warning in result.get("warnings", []):
+                if warning not in warnings:
+                    warnings.append(warning)
         lines = [START, "## Verification evidence", ""]
         for kind, title, before, after, left, right, expect_identical, feature, entry in rows:
             before_meta = asset_records[(before.parent, before.name)] if before else {}
@@ -141,6 +176,40 @@ def prepare(manifest, base, body, checkout=None):
                     if before_sha != after_sha and expect_identical:
                         raise ValueError(
                             f"Expected identical media, but {before.name} and {after.name} differ"
+                        )
+                if after.suffix == ".png":
+                    diff_stats = compare_png_pixels(before, after)
+                    if diff_stats is not None:
+                        if diff_stats["identical"] and not expect_identical:
+                            raise ValueError(
+                                f"Before and after screenshots are visually identical ({before.name} "
+                                f"and {after.name}); set expect_identical to true if unchanged output "
+                                "is expected"
+                            )
+                        if diff_stats["changed_percent"] >= 85.0:
+                            warnings.append(
+                                f"Before and after differ across {diff_stats['changed_percent']}% of "
+                                f"the frame ({before.name} vs {after.name}); verify matching route, "
+                                "viewport, and scroll position"
+                            )
+                if kind == "change":
+                    b_scroll, a_scroll = before_meta.get("scroll"), after_meta.get("scroll")
+                    if (
+                        isinstance(b_scroll, list)
+                        and isinstance(a_scroll, list)
+                        and len(b_scroll) == 2
+                        and len(a_scroll) == 2
+                        and (abs(b_scroll[0] - a_scroll[0]) > 20 or abs(b_scroll[1] - a_scroll[1]) > 20)
+                    ):
+                        warnings.append(
+                            f"Scroll position differs between {before.name} ({b_scroll}) and "
+                            f"{after.name} ({a_scroll})"
+                        )
+                    b_path, a_path = before_meta.get("pathname"), after_meta.get("pathname")
+                    if b_path is not None and a_path is not None and b_path != a_path:
+                        warnings.append(
+                            f"Page pathname differs between {before.name} ({b_path}) and "
+                            f"{after.name} ({a_path})"
                         )
             resolved_feature = merge_metadata(
                 "feature",
@@ -199,6 +268,8 @@ def prepare(manifest, base, body, checkout=None):
             output["checkouts"] = [
                 {"commit": commit, "dirty": dirty} for commit, dirty in unique_checkouts
             ]
+        if warnings:
+            output["warnings"] = warnings
         return output
 
 
@@ -231,6 +302,8 @@ def publish(manifest, base, pr, repo, apply, checkout=None):
     summary = {"pr": url, "attachments": plan["attachments"], "section": section(plan["body"])}
     if "checkouts" in plan:
         summary["checkouts"] = plan["checkouts"]
+    if "warnings" in plan:
+        summary["warnings"] = plan["warnings"]
     if not apply:
         return dict(summary, status="ready"), 0
     with evidence.tempfile.NamedTemporaryFile("wb", suffix=".md", delete=False) as handle:

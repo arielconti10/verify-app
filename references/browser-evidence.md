@@ -68,7 +68,7 @@ For video interaction and review, read [natural recording](natural-recording.md)
 Do not edit `capture.json`, which stores measurements, settings, and hashes.
 Immediately before sharing, run `check` (with `--checkout "$REPO_DIR"` when checking a git repository); require exit code zero and share only returned files.
 It rejects missing, extra, changed, incomplete, empty, stale, or unsupported media.
-It checks codecs, decoding, dimensions, frame rate, duration, and later-frame dimensions.
+It checks codecs, decoding, dimensions, frame rate, duration, later-frame dimensions, and visual signal (warning on uniform/blank screenshots or visually frozen videos; pass `--reject-blank` to fail on blank screenshots). It also records `scrollX`, `scrollY`, and `pathname` for framing checks.
 Videos must last more than zero seconds and at most five minutes.
 Keep extracted frames and alternative media outside the managed directory. Logs and snapshots may accompany evidence.
 

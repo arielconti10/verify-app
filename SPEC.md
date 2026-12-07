@@ -75,9 +75,9 @@ Do not install dependencies when prohibited or repeat consequential actions mere
 - [x] Use a 1440 × 900 viewport at scale 2, with 2880 × 1800 output.
 - [x] Record H.264 video with yuv420p at 60 fps, without audio.
 - [x] Check origin, viewport, scale, font readiness, and visible image readiness around capture.
-- [x] Validate recorded hashes, decoding, dimensions, media settings, optional git checkout provenance (`--checkout`), optional feature/entry metadata, and capture completion.
+- [x] Validate recorded hashes, decoding, dimensions, media settings, optional git checkout provenance (`--checkout`), optional feature/entry metadata, scroll/pathname measurements, blank-screenshot/frozen-video checks (`--reject-blank`), and capture completion.
 - [x] Reject missing, changed, extra, empty, incomplete, stale (when checked against `--checkout`), or unsupported media.
-- [x] Reject unexpected byte-identical before/after pairs in `format_evidence.py` unless `expect_identical: true` is declared (and reject differing pairs when `expect_identical: true`).
+- [x] Reject unexpected byte-identical or visually identical before/after pairs in `format_evidence.py` unless `expect_identical: true` is declared (and reject differing pairs when `expect_identical: true`), and warn on blank screenshots, frozen videos, mismatched scroll/pathname on `change` pairs, or full-frame framing shifts.
 - [x] Require a fresh successful validation immediately before sharing and use only accepted files.
 - [x] Keep screenshot quality, video quality, and application results as separate judgments.
 - [x] Require a declared capture and validation procedure for unsupported tools, devices, or formats.
@@ -108,7 +108,7 @@ Completed application checks remain distinct from that evidence gap.
 - [x] Keep local formatting separate from publication.
 - [x] Document GitHub CLI 2.99 attachment support, access requirements, and partial-failure recovery.
 - [x] Put PR evidence in the description. Do not use comments as upload storage.
-- [ ] Verify the complete publication flow against a dedicated live PR fixture.
+- [x] Verify the complete publication flow against a dedicated live PR fixture (`arielconti10/verify-app#7`, closed after confirming PNG table uploads, standalone MP4 player URL conversion, and repeated byte-preserving section replacement with `gh 2.99.0`).
 
 ### Comparison meaning
 
@@ -148,7 +148,7 @@ Do not report publication as verified from an upload exit code alone.
 - [ ] Test route selection from representative diffs, including shared components and new routes.
 - [ ] Test address discovery with changed deployment URLs, base paths, locales, and query state.
 - [ ] Test equivalent state across revisions, including accounts, feature flags, seeded data, and scroll position.
-- [ ] Detect or explain comparisons with different framing, scale, or content (byte-identical pairs are checked in `format_evidence.py`).
+- [x] Detect or explain comparisons with different framing, scale, or content (byte-identical and visually identical pairs are rejected, and blank screenshots, frozen videos, scroll/pathname mismatches, and large framing shifts emit warnings in `evidence.py` / `format_evidence.py`).
 - [ ] Automatically re-capture affected flows when later code changes invalidate their evidence (`evidence.py check --checkout` and `format_evidence.py --checkout` detect stale captures).
 
 These decisions currently rely on agent instructions and judgment. They are not automatic checks in the helpers.
@@ -167,7 +167,7 @@ A recording contains the agent's idle time between actions, so its length does n
 ### Publishing verification
 
 - [ ] Check image pairing and standalone video playback in a rendered fixture PR.
-- [ ] Verify repeated section replacement preserves unrelated remote text.
+- [x] Verify repeated section replacement preserves unrelated remote text (confirmed live on draft fixture PR `arielconti10/verify-app#7`).
 - [ ] Exercise partial upload failures and recovery without duplicate attachments.
 - [ ] Run an independent agent through the complete authorized publication workflow.
 
@@ -181,18 +181,13 @@ Static scores are diagnostic signals. Do not remove useful checks or tests merel
 
 ## Verification and completion
 
-The bundled script suites contain 63 tests: 26 capture-helper tests, 22 formatter tests, 12 demo-cut tests, and 3 demo-join tests.
-Coverage includes acceptance and rejection, git checkout provenance and staleness detection, feature/entry metadata validation, identical-pair checks, capture completion, media decoding, locking, body preservation, formatter error paths,
+The bundled script suites contain 67 tests: 28 capture-helper tests, 24 formatter tests, 12 demo-cut tests, and 3 demo-join tests (run automatically in GitHub Actions with FFmpeg installed).
+Coverage includes acceptance and rejection, git checkout provenance and staleness detection, feature/entry metadata validation, blank-screenshot and scroll/pathname checks, byte-identical and visually identical pair checks, capture completion, media decoding, locking, body preservation, formatter error paths,
 and publication against a stand-in for gh that checks the existing description is never printed.
 Media tests need FFmpeg and ffprobe; skipped tests must remain visible in the result.
 
-A real capture set was used to check fresh validation, attachment selection, and repeated local formatting.
-Earlier application trials used chatbot-2, chatbot-template, and demoapp.
-Those trials have different outcomes and belong to specific earlier skill revisions.
-They do not establish current success across every supported interface or coding agent.
-
-Live GitHub attachment publication has not been tested for this formatter.
-The publication procedure was checked against installed gh 2.99 help and its documented behavior.
+A live desktop capture (`agent-browser 0.41.0` + `evidence.py` + `demo_join.py`) and full GitHub PR publication flow (`format_evidence.py --pr ... --publish` with `gh 2.99.0`) were verified end-to-end against draft fixture PR `arielconti10/verify-app#7`, confirming retina 2880 × 1800 PNG table uploads, 60 fps H.264 standalone MP4 player conversion, and byte-preserving repeated section replacement.
+Earlier application trials used chatbot-2, chatbot-template, and demoapp, and a 13-task Harbor benchmark evaluated `verify-app` and `verify-formal` across Claude Code and Codex.
 
 For each verification task:
 

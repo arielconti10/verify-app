@@ -163,6 +163,15 @@ def check_metrics(metrics, origin):
     require(metrics.get("origin") == origin, "Browser left the selected application origin")
     require(metrics.get("fonts") == "loaded", "Fonts are not loaded")
     require(metrics.get("imagesReady") is True, "Visible images are not loaded")
+    for key in ("scrollX", "scrollY"):
+        if key in metrics:
+            value = metrics[key]
+            require(
+                isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0,
+                f"Browser {key} must be a non-negative number",
+            )
+    if "pathname" in metrics:
+        require(isinstance(metrics["pathname"], str), "Browser pathname must be a string")
 
 
 def measure(record):
@@ -171,7 +180,9 @@ def measure(record):
         "eval",
         """document.fonts.ready.then(() => ({
       width:innerWidth,height:innerHeight,dpr:devicePixelRatio,scale:visualViewport.scale,
-      origin:location.origin,fonts:document.fonts.status,
+      origin:location.origin,pathname:location.pathname,
+      scrollX:Math.round(scrollX),scrollY:Math.round(scrollY),
+      fonts:document.fonts.status,
       imagesReady:[...document.images].filter(i=>{const r=i.getBoundingClientRect();
         return r.width>0&&r.height>0&&r.bottom>0&&r.right>0&&r.top<innerHeight&&r.left<innerWidth})
         .every(i=>i.complete&&i.naturalWidth>0)
@@ -190,6 +201,39 @@ def asset_path(folder, name):
     path = folder / name
     require(not path.is_symlink(), "Symbolic links are not evidence files")
     return path
+
+
+SAMPLE_SIZE = (64, 40)
+SAMPLE_BYTES = SAMPLE_SIZE[0] * SAMPLE_SIZE[1] * 3
+
+
+def sample_rgb(path, kind):
+    vf = f"scale={SAMPLE_SIZE[0]}:{SAMPLE_SIZE[1]}"
+    if kind == "video":
+        vf = f"fps=2,{vf}"
+    args = [
+        "ffmpeg",
+        "-nostdin",
+        "-v",
+        "error",
+        "-i",
+        str(path),
+        "-vf",
+        vf,
+        "-frames:v",
+        "1" if kind == "screenshot" else "8",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-",
+    ]
+    result = subprocess.run(args, capture_output=True, timeout=60)
+    require(
+        result.returncode == 0,
+        f"ffmpeg failed: {result.stderr.decode('utf-8', 'replace')[-800:]}",
+    )
+    return result.stdout
 
 
 def inspect(path, kind):
@@ -253,16 +297,27 @@ def inspect(path, kind):
         ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", str(path), "-f", "null", "-"],
         timeout=180,
     )
-    return {
+    details = {
         "codec": stream["codec_name"],
         "width": stream["width"],
         "height": stream["height"],
         "fps": stream.get("avg_frame_rate"),
         "duration": info.get("format", {}).get("duration"),
     }
+    raw = sample_rgb(path, kind)
+    if kind == "screenshot" and len(raw) == SAMPLE_BYTES:
+        first = raw[:3]
+        details["uniform"] = all(raw[i : i + 3] == first for i in range(3, SAMPLE_BYTES, 3))
+    elif kind == "video" and len(raw) >= SAMPLE_BYTES * 2:
+        chunks = [
+            raw[i : i + SAMPLE_BYTES]
+            for i in range(0, len(raw) - (len(raw) % SAMPLE_BYTES), SAMPLE_BYTES)
+        ]
+        details["staticVideo"] = len(set(chunks)) == 1
+    return details
 
 
-def validate(folder, checkout=None):
+def validate(folder, checkout=None, reject_blank=False):
     record = load(folder)
     require(record.get("active") is None, "Recording or capture remains incomplete")
     require(record.get("assets"), "No evidence files were captured")
@@ -304,6 +359,7 @@ def validate(folder, checkout=None):
         )
     names = []
     results = []
+    warnings = []
     for item in record["assets"]:
         path = asset_path(folder, item["path"])
         require(item.get("kind") in ("screenshot", "video"), "Unknown evidence kind")
@@ -328,6 +384,20 @@ def validate(folder, checkout=None):
             asset_result["feature"] = check_feature_id(item["feature"])
         if "entry" in item:
             asset_result["entry"] = check_entry_label(item["entry"])
+        after_metrics = item.get("after") or {}
+        if "scrollX" in after_metrics and "scrollY" in after_metrics:
+            asset_result["scroll"] = [after_metrics["scrollX"], after_metrics["scrollY"]]
+        if "pathname" in after_metrics:
+            asset_result["pathname"] = after_metrics["pathname"]
+        if asset_result.get("uniform") is True:
+            msg = f"Screenshot appears blank or uniform single color: {path.name}"
+            if reject_blank:
+                raise ValueError(msg)
+            warnings.append(msg)
+        if asset_result.get("staticVideo") is True:
+            warnings.append(
+                f"Video appears frozen across sampled frames: {path.name}"
+            )
         results.append(asset_result)
     actual = {str(p.relative_to(folder)) for p in folder.rglob("*") if p.suffix.lower() in MEDIA}
     require(actual == set(names), "Unregistered evidence files exist in the proof directory")
@@ -346,6 +416,8 @@ def validate(folder, checkout=None):
         "assets": results,
         "limits": limits,
     }
+    if warnings:
+        output["warnings"] = warnings
     if recorded_checkout is not None:
         output["checkout"] = {
             "commit": recorded_checkout["commit"],
@@ -482,6 +554,11 @@ def main():
             sub.add_argument(
                 "--checkout", type=Path, help="Git checkout directory to verify freshness against"
             )
+            sub.add_argument(
+                "--reject-blank",
+                action="store_true",
+                help="Fail validation if any screenshot is blank or uniform single color",
+            )
         if command in ("screenshot", "start"):
             sub.add_argument("filename")
             sub.add_argument("--feature", help="Feature map sub-feature ID")
@@ -496,7 +573,7 @@ def main():
         if args.command == "init":
             result = initialize(folder, args.url, args.state, checkout=args.checkout)
         elif args.command == "check":
-            result = validate(folder, checkout=args.checkout)
+            result = validate(folder, checkout=args.checkout, reject_blank=args.reject_blank)
         else:
             result = capture(
                 folder,

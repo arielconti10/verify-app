@@ -45,7 +45,7 @@ Create `comparisons.json` in `REPORT_DIR`. This example assumes captures are in 
 Add objects for other comparisons, in display order. For `change`, supply revision/build labels.
 For `preview`, omit `before` and `before_label`. Use matching media types within pairs.
 Optional `feature` and `entry` fields render beside the comparison heading and must agree with any `--feature` / `--entry` metadata recorded in `capture.json`.
-Byte-identical `before` and `after` files are rejected by default so no-op captures do not pass silently; set `"expect_identical": true` only when unchanged output is the expected result (such as a visual-parity refactor), in which case differing files are rejected instead.
+Byte-identical and visually identical `before` and `after` files are rejected by default so no-op captures do not pass silently; set `"expect_identical": true` only when unchanged output is the expected result (such as a visual-parity refactor), in which case differing files are rejected instead. The formatter also emits `warnings` when screenshots appear blank, videos appear frozen, `change` pairs differ in scroll position or pathname, or `before` and `after` shift across most of the frame.
 Different capture directories can supply the before and after files; each must contain its managed capture record.
 
 For an existing PR, run the formatter with `--pr` and `--repo`. Pass `--checkout "$REPO_DIR"` when captures recorded git provenance so stale evidence fails before publishing (for `change` pairs, a `before`-only baseline capture directory is still integrity-checked without requiring it to match current `HEAD`).
