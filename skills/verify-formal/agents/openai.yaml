@@ -1,0 +1,3 @@
+interface:
+  display_name: "Verify Formal"
+  short_description: "Formally verify invariants and keep formal checks synced with code"
