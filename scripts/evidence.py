@@ -48,6 +48,66 @@ def digest(path):
     return h.hexdigest()
 
 
+def check_feature_id(value):
+    require(
+        isinstance(value, str)
+        and len(value) <= 120
+        and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", value),
+        "Feature ID must use letters, numbers, dots, hyphens, or underscores",
+    )
+    return value
+
+
+def check_entry_label(value):
+    require(
+        isinstance(value, str)
+        and bool(value.strip())
+        and len(value) <= 200
+        and not any(ord(c) < 32 for c in value),
+        "Entry point must be a nonempty single-line string",
+    )
+    return value.strip()
+
+
+def git_bytes(repo_dir, *args):
+    path = Path(repo_dir).expanduser().resolve()
+    require(path.is_dir(), f"Checkout directory does not exist: {repo_dir}")
+    result = subprocess.run(["git", "-C", str(path), *args], capture_output=True, timeout=60)
+    require(
+        result.returncode == 0,
+        f"git {args[0]} failed: {result.stderr.decode('utf-8', 'replace')[-800:].strip()}",
+    )
+    return result.stdout
+
+
+def git_checkout(repo_dir):
+    commit = git_bytes(repo_dir, "rev-parse", "HEAD").decode("utf-8", "replace").strip()
+    require(bool(re.fullmatch(r"[0-9a-f]{40}", commit)), "Cannot read git HEAD commit")
+    status = git_bytes(repo_dir, "status", "--porcelain=v1", "-z")
+    diff = git_bytes(repo_dir, "diff", "HEAD", "--binary")
+    return {
+        "commit": commit,
+        "dirty": bool(status),
+        "statusSha256": hashlib.sha256(status).hexdigest(),
+        "diffSha256": hashlib.sha256(diff).hexdigest(),
+    }
+
+
+def check_checkout(value):
+    require(isinstance(value, dict), "Invalid checkout provenance")
+    require(
+        bool(re.fullmatch(r"[0-9a-f]{40}", value.get("commit", ""))),
+        "Invalid checkout commit hash",
+    )
+    require(isinstance(value.get("dirty"), bool), "Invalid checkout dirty flag")
+    for field in ("statusSha256", "diffSha256"):
+        require(
+            bool(re.fullmatch(r"[0-9a-f]{64}", value.get(field, ""))),
+            f"Invalid checkout {field}",
+        )
+    return value
+
+
 def save(folder, record):
     temporary = folder / "capture.json.tmp"
     temporary.write_text(json.dumps(record, indent=2) + "\n")
@@ -202,7 +262,7 @@ def inspect(path, kind):
     }
 
 
-def validate(folder):
+def validate(folder, checkout=None):
     record = load(folder)
     require(record.get("active") is None, "Recording or capture remains incomplete")
     require(record.get("assets"), "No evidence files were captured")
@@ -222,6 +282,26 @@ def validate(folder):
         tuple(map(int, record["toolVersion"].split()[1].split("."))) >= (0, 38, 1),
         "Require agent-browser 0.38.1 or later",
     )
+    recorded_checkout = None
+    if "checkout" in record:
+        recorded_checkout = check_checkout(record["checkout"])
+    if checkout is not None:
+        require(
+            recorded_checkout is not None,
+            "Capture record has no checkout provenance; initialize with --checkout to verify freshness",
+        )
+        current = git_checkout(checkout)
+        if current["commit"] != recorded_checkout["commit"]:
+            raise ValueError(
+                f"Evidence is stale: checkout moved from {recorded_checkout['commit'][:12]} "
+                f"to {current['commit'][:12]}"
+            )
+        require(
+            current["dirty"] == recorded_checkout["dirty"]
+            and current["statusSha256"] == recorded_checkout["statusSha256"]
+            and current["diffSha256"] == recorded_checkout["diffSha256"],
+            "Evidence is stale: working tree changed after capture",
+        )
     names = []
     results = []
     for item in record["assets"]:
@@ -243,19 +323,36 @@ def validate(folder):
             require(
                 item.get("recordArgs") == ["--fps", "60", "--cursor"], "Wrong recording settings"
             )
-        results.append({"path": path.name, **inspect(path, item["kind"])})
+        asset_result = {"path": path.name, "sha256": item["sha256"], **inspect(path, item["kind"])}
+        if "feature" in item:
+            asset_result["feature"] = check_feature_id(item["feature"])
+        if "entry" in item:
+            asset_result["entry"] = check_entry_label(item["entry"])
+        results.append(asset_result)
     actual = {str(p.relative_to(folder)) for p in folder.rglob("*") if p.suffix.lower() in MEDIA}
     require(actual == set(names), "Unregistered evidence files exist in the proof directory")
-    return {
+    limits = [
+        "Local records are not signed attestations.",
+        "Sharpness, pointer visibility, natural input, and feature correctness require review.",
+        "Nominal fps does not prove distinct source frames or smooth playback.",
+    ]
+    if recorded_checkout is not None and recorded_checkout["dirty"]:
+        limits.append(
+            "Capture ran on a dirty working tree; untracked file byte edits are not hashed."
+        )
+    output = {
         "status": "pass",
         "scope": "capture-settings-and-file-integrity",
         "assets": results,
-        "limits": [
-            "Local records are not signed attestations.",
-            "Sharpness, pointer visibility, natural input, and feature correctness require review.",
-            "Nominal fps does not prove distinct source frames or smooth playback.",
-        ],
+        "limits": limits,
     }
+    if recorded_checkout is not None:
+        output["checkout"] = {
+            "commit": recorded_checkout["commit"],
+            "dirty": recorded_checkout["dirty"],
+            "verifiedCurrent": checkout is not None,
+        }
+    return output
 
 
 def application_origin(url):
@@ -280,9 +377,10 @@ def application_origin(url):
     return f"{parsed.scheme}://{host}{suffix}"
 
 
-def initialize(folder, url, state):
+def initialize(folder, url, state, checkout=None):
     require(not folder.exists(), "Use a new proof directory")
     origin = application_origin(url)
+    checkout_info = git_checkout(checkout) if checkout is not None else None
     version = run(["agent-browser", "--version"])
     require(
         re.fullmatch(r"agent-browser \d+\.\d+\.\d+", version),
@@ -302,6 +400,8 @@ def initialize(folder, url, state):
         "assets": [],
         "active": {"kind": "initializing"},
     }
+    if checkout_info is not None:
+        record["checkout"] = checkout_info
     folder.mkdir(parents=True)
     save(folder, record)
     try:
@@ -315,10 +415,16 @@ def initialize(folder, url, state):
     except Exception:
         browser(record, "close")
         raise
-    return {"status": "ready", "session": record["session"], "directory": str(folder)}
+    output = {"status": "ready", "session": record["session"], "directory": str(folder)}
+    if checkout_info is not None:
+        output["checkout"] = {
+            "commit": checkout_info["commit"],
+            "dirty": checkout_info["dirty"],
+        }
+    return output
 
 
-def capture(folder, command, name):
+def capture(folder, command, name, feature=None, entry=None):
     record = load(folder)
     if command == "close":
         require(record.get("active") is None, "Stop the recording before closing")
@@ -336,7 +442,13 @@ def capture(folder, command, name):
         path = asset_path(folder, name)
         require(path.suffix == (".mp4" if kind == "video" else ".png"), "Wrong capture extension")
         require(not path.exists(), "Do not overwrite evidence")
+        validated_feature = check_feature_id(feature) if feature is not None else None
+        validated_entry = check_entry_label(entry) if entry is not None else None
         item = {"path": name, "kind": kind, "before": measure(record)}
+        if validated_feature is not None:
+            item["feature"] = validated_feature
+        if validated_entry is not None:
+            item["entry"] = validated_entry
         if kind == "video":
             item["recordArgs"] = ["--fps", "60", "--cursor"]
         record["active"] = item
@@ -365,8 +477,15 @@ def main():
         if command == "init":
             sub.add_argument("url")
             sub.add_argument("--state")
+            sub.add_argument("--checkout", type=Path, help="Git checkout directory to record")
+        if command == "check":
+            sub.add_argument(
+                "--checkout", type=Path, help="Git checkout directory to verify freshness against"
+            )
         if command in ("screenshot", "start"):
             sub.add_argument("filename")
+            sub.add_argument("--feature", help="Feature map sub-feature ID")
+            sub.add_argument("--entry", help="User entry point label")
     args = parser.parse_args()
     folder = args.directory.resolve()
     lock = None
@@ -375,11 +494,17 @@ def main():
             lock = (folder / ".capture.lock").open("a")
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if args.command == "init":
-            result = initialize(folder, args.url, args.state)
+            result = initialize(folder, args.url, args.state, checkout=args.checkout)
         elif args.command == "check":
-            result = validate(folder)
+            result = validate(folder, checkout=args.checkout)
         else:
-            result = capture(folder, args.command, getattr(args, "filename", None))
+            result = capture(
+                folder,
+                args.command,
+                getattr(args, "filename", None),
+                feature=getattr(args, "feature", None),
+                entry=getattr(args, "entry", None),
+            )
         print(json.dumps(result, indent=2))
         return 0
     except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as error:

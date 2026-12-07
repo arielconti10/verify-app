@@ -285,6 +285,116 @@ class AcceptanceTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(json.loads(result.stdout)["status"], "fail")
 
+    def make_git_repo(self):
+        repo = self.folder / "repo"
+        repo.mkdir()
+        git_env = {
+            **e.os.environ,
+            "GIT_AUTHOR_NAME": "Test",
+            "GIT_AUTHOR_EMAIL": "test@example.test",
+            "GIT_COMMITTER_NAME": "Test",
+            "GIT_COMMITTER_EMAIL": "test@example.test",
+        }
+
+        def git(*args):
+            subprocess.run(
+                ["git", "-C", str(repo), *args],
+                check=True,
+                capture_output=True,
+                env=git_env,
+            )
+
+        git("init")
+        (repo / "app.txt").write_text("v1\n")
+        git("add", "app.txt")
+        git("commit", "-m", "initial")
+        return repo, git
+
+    def test_checkout_provenance_detects_commit_and_worktree_drift(self):
+        repo, git = self.make_git_repo()
+        capture_dir = self.folder / "proof"
+
+        def browser(record, *args):
+            if args[0] == "screenshot":
+                Path(args[-1]).write_bytes(b"shot")
+
+        with (
+            patch.object(e, "run", return_value="agent-browser 0.38.1"),
+            patch.object(e, "browser", side_effect=browser),
+            patch.object(e, "measure", return_value=METRICS),
+            patch.object(e, "inspect", return_value={"width": 2880, "height": 1800}),
+        ):
+            init_result = e.initialize(capture_dir, ORIGIN, None, checkout=repo)
+            self.assertFalse(init_result["checkout"]["dirty"])
+            e.capture(capture_dir, "screenshot", "before.png", feature="tag-add", entry="Detail panel")
+
+            fresh = e.validate(capture_dir, checkout=repo)
+            self.assertTrue(fresh["checkout"]["verifiedCurrent"])
+            self.assertEqual(fresh["assets"][0]["feature"], "tag-add")
+            self.assertEqual(fresh["assets"][0]["entry"], "Detail panel")
+            self.assertEqual(fresh["assets"][0]["sha256"], e.digest(capture_dir / "before.png"))
+
+            # Editing a tracked file invalidates the capture.
+            (repo / "app.txt").write_text("v2\n")
+            with self.assertRaisesRegex(ValueError, "stale.*working tree"):
+                e.validate(capture_dir, checkout=repo)
+
+            # Committing after capture also invalidates the capture.
+            git("add", "app.txt")
+            git("commit", "-m", "v2")
+            with self.assertRaisesRegex(ValueError, "stale.*moved"):
+                e.validate(capture_dir, checkout=repo)
+
+    def test_dirty_checkout_matches_until_edited_and_reports_limit(self):
+        repo, _ = self.make_git_repo()
+        (repo / "app.txt").write_text("uncommitted edit\n")
+        capture_dir = self.folder / "dirty-proof"
+
+        def browser(record, *args):
+            if args[0] == "screenshot":
+                Path(args[-1]).write_bytes(b"shot")
+
+        with (
+            patch.object(e, "run", return_value="agent-browser 0.38.1"),
+            patch.object(e, "browser", side_effect=browser),
+            patch.object(e, "measure", return_value=METRICS),
+            patch.object(e, "inspect", return_value={"width": 2880, "height": 1800}),
+        ):
+            init_result = e.initialize(capture_dir, ORIGIN, None, checkout=repo)
+            self.assertTrue(init_result["checkout"]["dirty"])
+            e.capture(capture_dir, "screenshot", "shot.png")
+            checked = e.validate(capture_dir, checkout=repo)
+            self.assertTrue(checked["checkout"]["dirty"])
+            self.assertTrue(any("dirty working tree" in note for note in checked["limits"]))
+
+            (repo / "app.txt").write_text("another uncommitted edit\n")
+            with self.assertRaisesRegex(ValueError, "stale.*working tree"):
+                e.validate(capture_dir, checkout=repo)
+
+    def test_checkout_validation_rejects_missing_or_tampered_provenance(self):
+        repo, _ = self.make_git_repo()
+        e.save(self.folder, self.record)
+        with patch.object(e, "inspect", return_value={"width": 2880, "height": 1800}):
+            with self.assertRaisesRegex(ValueError, "no checkout provenance"):
+                e.validate(self.folder, checkout=repo)
+        self.record["checkout"] = {"commit": "not-a-sha", "dirty": False}
+        with self.assertRaisesRegex(ValueError, "commit hash"):
+            self.check()
+
+    def test_feature_and_entry_metadata_rejected_when_invalid(self):
+        self.item["feature"] = "bad feature id"
+        with self.assertRaisesRegex(ValueError, "Feature ID"):
+            self.check()
+        del self.item["feature"]
+        self.item["entry"] = "line1\nline2"
+        with self.assertRaisesRegex(ValueError, "Entry point"):
+            self.check()
+        self.item["entry"] = "Toolbar button"
+        self.item["feature"] = "search-open"
+        result = self.check()
+        self.assertEqual(result["assets"][0]["feature"], "search-open")
+        self.assertEqual(result["assets"][0]["entry"], "Toolbar button")
+
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
 class MediaTests(unittest.TestCase):

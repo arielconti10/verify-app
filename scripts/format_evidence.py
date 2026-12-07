@@ -56,7 +56,24 @@ def asset(value, base):
     return path
 
 
-def prepare(manifest, base, body):
+def merge_metadata(label, manifest_value, before_value, after_value, validator):
+    values = []
+    if manifest_value is not None:
+        values.append(validator(manifest_value))
+    if before_value is not None:
+        values.append(validator(before_value))
+    if after_value is not None:
+        values.append(validator(after_value))
+    if not values:
+        return None
+    evidence.require(
+        len(set(values)) == 1,
+        f"Conflicting {label} metadata across manifest and captured assets",
+    )
+    return values[0]
+
+
+def prepare(manifest, base, body, checkout=None):
     pairs = manifest.get("comparisons")
     evidence.require(isinstance(pairs, list) and pairs, "Provide a nonempty comparisons list")
     rows, paths = [], []
@@ -71,26 +88,85 @@ def prepare(manifest, base, body):
         evidence.require(
             before is None or before.suffix == after.suffix, "Pair media types must match"
         )
+        expect_identical = pair.get("expect_identical", False)
+        evidence.require(isinstance(expect_identical, bool), "expect_identical must be a boolean")
+        evidence.require(
+            not (expect_identical and before is None),
+            "expect_identical requires both before and after media",
+        )
+        feature = evidence.check_feature_id(pair["feature"]) if pair.get("feature") is not None else None
+        entry = evidence.check_entry_label(pair["entry"]) if pair.get("entry") is not None else None
         title = text(pair["label"])
         left = text(pair["before_label"]) if before else None
         right = text(pair["after_label"])
-        rows.append((kind, title, before, after, left, right))
+        rows.append((kind, title, before, after, left, right, expect_identical, feature, entry))
         paths.extend([before, after] if before else [after])
     paths = list(dict.fromkeys(paths))
     evidence.require(len(paths) <= 50, "GitHub accepts at most 50 attachments per command")
+    current_dirs = {after.parent for _, _, _, after, *_ in rows} | {
+        before.parent for kind, _, before, *_ in rows if before is not None and kind != "change"
+    }
+    asset_records = {}
+    checkouts = {}
     with ExitStack() as stack:
         for folder in sorted({p.parent for p in paths}):
             lock = stack.enter_context((folder / ".capture.lock").open("a"))
             evidence.fcntl.flock(lock, evidence.fcntl.LOCK_EX | evidence.fcntl.LOCK_NB)
-            result = evidence.validate(folder)
-            accepted = {item["path"] for item in result["assets"]}
+            if checkout is not None and folder in current_dirs:
+                result = evidence.validate(folder, checkout=checkout)
+            else:
+                result = evidence.validate(folder)
+            by_name = {item["path"]: item for item in result["assets"]}
             evidence.require(
-                all(p.name in accepted for p in paths if p.parent == folder), "Unaccepted media"
+                all(p.name in by_name for p in paths if p.parent == folder), "Unaccepted media"
             )
+            for name_key, item in by_name.items():
+                asset_records[(folder, name_key)] = item
+            if "checkout" in result:
+                checkouts[folder] = result["checkout"]
         lines = [START, "## Verification evidence", ""]
-        for kind, title, before, after, left, right in rows:
+        for kind, title, before, after, left, right, expect_identical, feature, entry in rows:
+            before_meta = asset_records[(before.parent, before.name)] if before else {}
+            after_meta = asset_records[(after.parent, after.name)]
+            if before is not None:
+                before_sha = before_meta.get("sha256")
+                after_sha = after_meta.get("sha256")
+                if before_sha is not None and after_sha is not None:
+                    if before_sha == after_sha and not expect_identical:
+                        raise ValueError(
+                            f"Before and after media are byte-identical ({before.name} and "
+                            f"{after.name}); set expect_identical to true if unchanged output "
+                            "is expected"
+                        )
+                    if before_sha != after_sha and expect_identical:
+                        raise ValueError(
+                            f"Expected identical media, but {before.name} and {after.name} differ"
+                        )
+            resolved_feature = merge_metadata(
+                "feature",
+                feature,
+                before_meta.get("feature"),
+                after_meta.get("feature"),
+                evidence.check_feature_id,
+            )
+            resolved_entry = merge_metadata(
+                "entry",
+                entry,
+                before_meta.get("entry"),
+                after_meta.get("entry"),
+                evidence.check_entry_label,
+            )
             name = {"action": "User action", "change": "Code change", "preview": "Preview"}[kind]
             lines.extend([f"### {name}: {title}", ""])
+            meta_parts = []
+            if resolved_feature is not None:
+                meta_parts.append(f"Feature: `{text(resolved_feature)}`")
+            if resolved_entry is not None:
+                meta_parts.append(f"Entry: {text(resolved_entry)}")
+            if expect_identical:
+                meta_parts.append("Expected identical output verified")
+            if meta_parts:
+                lines.extend(["; ".join(meta_parts), ""])
             if after.suffix == ".png" and before:
                 lines.extend(
                     [
@@ -103,11 +179,27 @@ def prepare(manifest, base, body):
             else:
                 for label, path in ([(left, before)] if before else []) + [(right, after)]:
                     lines.extend([f"**{label}**", "", f"![{label}]({path})", ""])
+        unique_checkouts = []
+        for info in checkouts.values():
+            marker = (info["commit"], info["dirty"])
+            if marker not in unique_checkouts:
+                unique_checkouts.append(marker)
+        if unique_checkouts:
+            rendered = ", ".join(
+                f"`{commit[:12]}`{' (dirty)' if dirty else ''}"
+                for commit, dirty in unique_checkouts
+            )
+            lines.extend([f"Checkout: {rendered}", ""])
         lines.append(END)
-        return {
+        output = {
             "body": replace_section(body, "\n".join(lines)),
             "attachments": [str(p) for p in paths],
         }
+        if checkouts:
+            output["checkouts"] = [
+                {"commit": commit, "dirty": dirty} for commit, dirty in unique_checkouts
+            ]
+        return output
 
 
 def outside(body):
@@ -133,10 +225,12 @@ def fetch(pr, repo):
     return data["body"], data["url"]
 
 
-def publish(manifest, base, pr, repo, apply):
+def publish(manifest, base, pr, repo, apply, checkout=None):
     body, url = fetch(pr, repo)
-    plan = prepare(manifest, base, body)
+    plan = prepare(manifest, base, body, checkout=checkout)
     summary = {"pr": url, "attachments": plan["attachments"], "section": section(plan["body"])}
+    if "checkouts" in plan:
+        summary["checkouts"] = plan["checkouts"]
     if not apply:
         return dict(summary, status="ready"), 0
     with evidence.tempfile.NamedTemporaryFile("wb", suffix=".md", delete=False) as handle:
@@ -168,6 +262,11 @@ def main():
     parser.add_argument("--body-file", type=Path, help="Body you wrote for a new PR")
     parser.add_argument("--pr", help="Existing PR number; requires --repo")
     parser.add_argument("--repo", help="OWNER/REPO of the existing PR")
+    parser.add_argument(
+        "--checkout",
+        type=Path,
+        help="Local git checkout directory to verify current captures against",
+    )
     parser.add_argument("--publish", action="store_true", help="Update the existing PR")
     args = parser.parse_args()
     try:
@@ -176,11 +275,13 @@ def main():
         if args.pr or args.repo or args.publish:
             evidence.require(args.pr and args.repo, "--pr and --repo are both required")
             evidence.require(not args.body_file, "--body-file is only for new PRs")
-            summary, code = publish(manifest, base, args.pr, args.repo, args.publish)
+            summary, code = publish(
+                manifest, base, args.pr, args.repo, args.publish, checkout=args.checkout
+            )
             print(json.dumps(summary, indent=2))
             return code
         body = args.body_file.read_bytes().decode("utf-8") if args.body_file else ""
-        print(json.dumps(prepare(manifest, base, body), indent=2))
+        print(json.dumps(prepare(manifest, base, body, checkout=args.checkout), indent=2))
         return 0
     except (
         ValueError,

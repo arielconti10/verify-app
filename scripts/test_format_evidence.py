@@ -124,6 +124,102 @@ class FormatterTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout, b"")
 
+    def test_identical_pair_rejected_unless_expected(self):
+        same = {
+            "assets": [
+                {"path": "before.png", "sha256": "a" * 64},
+                {"path": "after.png", "sha256": "a" * 64},
+            ]
+        }
+        with patch.object(f.evidence, "validate", return_value=same):
+            with self.assertRaisesRegex(ValueError, "byte-identical"):
+                f.prepare({"comparisons": [self.pair]}, self.root, "")
+            allowed = f.prepare(
+                {"comparisons": [{**self.pair, "expect_identical": True}]}, self.root, ""
+            )
+            self.assertIn("Expected identical output verified", allowed["body"])
+
+        different = {
+            "assets": [
+                {"path": "before.png", "sha256": "a" * 64},
+                {"path": "after.png", "sha256": "b" * 64},
+            ]
+        }
+        with patch.object(f.evidence, "validate", return_value=different):
+            with self.assertRaisesRegex(ValueError, "Expected identical media"):
+                f.prepare(
+                    {"comparisons": [{**self.pair, "expect_identical": True}]}, self.root, ""
+                )
+
+    def test_expect_identical_invalid_uses_rejected(self):
+        for bad in [
+            {**self.pair, "expect_identical": "yes"},
+            {
+                "kind": "preview",
+                "label": "New",
+                "after": "after.png",
+                "after_label": "After",
+                "expect_identical": True,
+            },
+        ]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.render([bad])
+
+    def test_feature_entry_and_checkout_metadata_rendered_and_checked(self):
+        validated = {
+            "assets": [
+                {
+                    "path": "before.png",
+                    "sha256": "a" * 64,
+                    "feature": "tag-add",
+                    "entry": "Detail panel",
+                },
+                {
+                    "path": "after.png",
+                    "sha256": "b" * 64,
+                    "feature": "tag-add",
+                    "entry": "Detail panel",
+                },
+            ],
+            "checkout": {"commit": "1234567890abcdef" * 2 + "12345678", "dirty": True},
+        }
+        with patch.object(f.evidence, "validate", return_value=validated):
+            result = f.prepare({"comparisons": [self.pair]}, self.root, "")
+            self.assertIn("Feature: `tag-add`; Entry: Detail panel", result["body"])
+            self.assertIn("Checkout: `1234567890ab` (dirty)", result["body"])
+            self.assertEqual(result["checkouts"][0]["dirty"], True)
+
+            with self.assertRaisesRegex(ValueError, "Conflicting feature"):
+                f.prepare(
+                    {"comparisons": [{**self.pair, "feature": "tag-remove"}]}, self.root, ""
+                )
+
+    def test_change_baseline_dir_skips_current_checkout_check(self):
+        before_dir = self.root / "base"
+        after_dir = self.root / "head"
+        before_dir.mkdir()
+        after_dir.mkdir()
+        pair = {
+            "kind": "change",
+            "label": "Button spacing",
+            "before": "base/before.png",
+            "after": "head/after.png",
+            "before_label": "main",
+            "after_label": "branch",
+        }
+        calls = []
+
+        def fake_validate(folder, checkout=None):
+            calls.append((folder, checkout))
+            if folder == before_dir:
+                return {"assets": [{"path": "before.png", "sha256": "a" * 64}]}
+            return {"assets": [{"path": "after.png", "sha256": "b" * 64}]}
+
+        repo_path = self.root / "repo"
+        with patch.object(f.evidence, "validate", side_effect=fake_validate):
+            f.prepare({"comparisons": [pair]}, self.root, "", checkout=repo_path)
+        self.assertEqual(calls, [(before_dir, None), (after_dir, repo_path)])
+
 
 class FakeGitHub:
     """Stands in for gh: holds one PR body and applies --attach the way gh does."""
@@ -200,6 +296,30 @@ class PublishTests(unittest.TestCase):
         with patch.object(sys, "argv", ["format_evidence.py", str(self.manifest), "--pr", "7"]):
             with contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(f.main(), 1)
+
+    def test_cli_forwards_checkout_flag_to_validation(self):
+        fake = FakeGitHub(self.body)
+        checkout_dir = self.root / "repo"
+        out = io.StringIO()
+        argv = [
+            "format_evidence.py",
+            str(self.manifest),
+            "--pr",
+            "7",
+            "--repo",
+            "o/r",
+            "--checkout",
+            str(checkout_dir),
+        ]
+        with (
+            patch.object(f, "gh", fake),
+            patch.object(f.evidence, "validate", return_value={"assets": [{"path": "after.png"}]}) as validate,
+            patch.object(sys, "argv", argv),
+            contextlib.redirect_stdout(out),
+        ):
+            code = f.main()
+        self.assertEqual(code, 0)
+        validate.assert_called_once_with(self.root, checkout=checkout_dir)
 
 
 if __name__ == "__main__":
