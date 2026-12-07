@@ -1,0 +1,65 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
+
+      - name: Run script unit tests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+
+      - name: Verify local Markdown links and skill frontmatter
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          root = Path(".")
+          md_files = [
+              root / "SKILL.md",
+              root / "README.md",
+              root / "SPEC.md",
+              *sorted((root / "references").glob("*.md")),
+              *sorted((root / "skills").rglob("*.md")),
+          ]
+          fence_re = re.compile(r"```.*?```", re.S)
+          inline_code_re = re.compile(r"`[^`]+`")
+          link_re = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+          errors = []
+          for md in md_files:
+              text = md.read_text(encoding="utf-8")
+              if md.name == "SKILL.md":
+                  if not re.match(r"^---\nname:\s*\S+\ndescription:\s*.+\n---", text):
+                      errors.append(f"{md}: invalid or missing YAML frontmatter")
+              body = inline_code_re.sub("", fence_re.sub("", text))
+              for raw_target in link_re.findall(body):
+                  target = raw_target.strip()
+                  if not target or target.startswith(("http://", "https://", "mailto:", "#")):
+                      continue
+                  rel = target.split("#", 1)[0]
+                  if not rel:
+                      continue
+                  resolved = (md.parent / rel).resolve()
+                  if not resolved.exists():
+                      errors.append(f"{md}: broken link -> {raw_target}")
+          if errors:
+              raise SystemExit("\n".join(errors))
+          print(f"Verified {len(md_files)} Markdown files with 0 broken links.")
+          PY
