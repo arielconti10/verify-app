@@ -41,13 +41,13 @@ Hold every check to seven rules:
 3. **Findings stay findings.** When current code violates the property, report the counterexample in the code's words. Never weaken the property or model to obtain a pass, and never edit product code unless authorized.
 4. **Honest about scope.** State what is checked, exact bounds and assumptions, and what is excluded. A pass covers only the stated model or bound, never the whole system.
 5. **Readable without the tool.** Express the property in one plain sentence and the harm in one plain sentence. Tell each counterexample as a short sequence of steps in the code's words. If you include a Mermaid statechart or proof diagram, derive it directly from checker output and never hide broken states, unproven gaps (`sorry`), unchecked native code, or custom axioms.
-6. **Cheap and reproducible to rerun.** Provide one rerun command with a pinned or recorded tool version, fast enough to run on every relevant change.
+6. **Cheap and reproducible to rerun.** Provide one rerun command with a pinned or recorded tool version, fast enough (seconds, not minutes) to run on every relevant change; shrink bounds immediately if a run stalls.
 7. **Kept in step with the code.** Record covered files, functions, guarded shared state, and the `Sync commit` SHA where fidelity was last confirmed.
 
 ## Save the project verification procedure
 
 Reuse an existing project formal-verification procedure when one exists.
-Otherwise, save a portable procedure in the repository's skill directory (with YAML `name` and `description` frontmatter) or in ordinary Markdown documentation.
+Otherwise, create a dedicated portable procedure file in the repository's skill directory (with YAML `name` and `description` frontmatter) or in ordinary Markdown (for example, `verification/FORMAL.md`) rather than appending to the root `README.md`.
 If the task is read-only, keep the procedure in the task report instead of writing repository files.
 
 Include, grounded in real repository paths and commands with no placeholders:

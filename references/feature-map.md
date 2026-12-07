@@ -14,6 +14,7 @@ Write `features/README.md` with:
 
 ## Feature file
 
+Create one file per user-facing feature under `features/` (for example, `features/add-task.md` and `features/search.md`) rather than combining separate features into one file.
 Start with an H1 title and one paragraph describing the user-visible behavior. Then use these four H2 sections in order:
 
 1. `Sub-features`: short stable IDs, one line each. Prefix them with the feature, such as `tag-add`. Reports use these IDs.

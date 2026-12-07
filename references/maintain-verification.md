@@ -8,8 +8,8 @@ Use this pass to audit an existing procedure, its helpers, and its feature map a
 Choose exactly one outcome and state it in the report:
 
 - **clean:** every mapped feature received source and live coverage, with no edits needed.
-- **changed:** proven fixes to the verification procedure, helpers, or feature map are complete and re-verified live.
-- **blocked:** coverage could not finish or a proven fix could not be verified safely. Name the exact blocker.
+- **changed:** every mapped feature received live coverage, and proven fixes to the verification procedure, helpers, or feature map are complete and re-verified live.
+- **blocked:** coverage could not finish (including when any mapped feature cannot be driven live due to an unmet seed precondition, secret, entitlement, or `verified-unreachable` prerequisite) or a proven fix could not be verified safely. Name the exact blocker.
 
 ## Edit scope
 
@@ -77,7 +77,7 @@ Never weaken a mapped journey to make it pass when seed data or setup lacks a re
 ### 6. Update sync commit and report
 
 Run final cleanup after the last drive, including any re-drives of harness fixes, and confirm evidence survives cleanup.
-Advance `Sync commit` to the verified commit SHA only for features covered without blockers. Never advance `Sync commit` for a `blocked` pass.
+If the pass outcome is `blocked` — or if any mapped feature could not be driven live (including `verified-unreachable`) — leave `Sync commit` unchanged in `features/README.md`. Advance `Sync commit` to the verified commit SHA only when every mapped feature received live coverage (outcome `clean` or `changed`).
 Re-read every edited verification file before finishing. Keep scratch run notes outside tracked source files.
 
 Report:
@@ -85,4 +85,4 @@ Report:
 - The outcome (`clean`, `changed`, or `blocked`) and the commit range audited.
 - Feature coverage by sub-feature ID (passed, failed, `verified-unreachable`, not run).
 - Confirmed doc drift and harness fixes applied, with the live re-proof for each harness fix.
-- Product regressions and newly discovered unmapped surfaces (with concrete source paths).
+- Product regressions and newly discovered unmapped surfaces, citing a concrete source path (for example, `file:line`) in the report for each.
