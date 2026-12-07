@@ -5,14 +5,15 @@ A reusable skill for coding agents that verify application behavior through real
 ## What it does
 
 - Discovers project startup commands, available tools, authentication requirements, and shared resources.
-- Creates a project verification procedure when one is missing.
-- Maintains a feature map with sub-feature IDs, entry points, and gotchas, so later runs report coverage by ID.
+- Creates a project verification procedure when one is missing, and audits existing procedures and feature maps against drift.
+- Maintains a feature map with sub-feature IDs, entry points, `Sync commit` tracking, and gotchas, so later runs report coverage by ID.
 - Checks browser flows, CLI commands, APIs, and other public interfaces.
-- Captures evidence and separates observed results from untested claims.
+- Captures tamper-checked evidence with optional git checkout provenance, sub-feature labels, and identical-pair detection, separating observed results from untested claims.
 - Preserves evidence when test sessions and processes stop.
+- Ships a companion [verify-formal](skills/verify-formal/SKILL.md) skill for invariants that user-path driving rarely reaches (concurrency races, retries, leases, state machines, parsers, and unsafe code).
 
 Start with [SKILL.md](SKILL.md). Project setup instructions are in [references/project-setup.md](references/project-setup.md).
-The feature map layout is in [references/feature-map.md](references/feature-map.md).
+The feature map layout is in [references/feature-map.md](references/feature-map.md), and the drift-audit loop is in [references/maintain-verification.md](references/maintain-verification.md).
 See [the product spec](SPEC.md) for scope, current capabilities, verification limits, and proposed work.
 
 ## Example output
@@ -38,21 +39,31 @@ For a visual code change, the same format can compare the original and updated v
 
 ## Use with a coding agent
 
-Install it with the [skills](https://skills.sh) CLI:
+Install `verify-app` with the [skills](https://skills.sh) CLI:
 
 ```sh
 npx skills add arielconti10/verify-app
 ```
 
-Or copy this repository into the skill directory supported by your coding agent. Keep the supporting files with SKILL.md.
-For agents without skill support, provide SKILL.md as the task instructions and make its references available.
-The optional `agents/openai.yaml` file supplies Codex display metadata. Other agents can ignore it.
+To install the companion `verify-formal` skill as well (or by itself):
+
+```sh
+npx skills add arielconti10/verify-app --full-depth
+# or only verify-formal:
+npx skills add arielconti10/verify-app/skills/verify-formal
+```
+
+Or copy this repository (or `skills/verify-formal/`) into the skill directory supported by your coding agent. Keep supporting files beside each `SKILL.md`.
+For agents without skill support, provide `SKILL.md` as the task instructions and make its references available.
+The optional `agents/openai.yaml` files supply Codex display metadata. Other agents can ignore them.
 
 Example requests:
 
 - "Set up verification for this repository."
+- "Audit the project verification procedure and feature map for drift."
 - "Verify the changed checkout flow without submitting an order."
 - "Check this CLI command and save evidence of its output."
+- "Formally verify the job lease and retry state machine so a job never runs twice at once."
 
 The procedure uses the project's existing tools and commands. It does not require a particular editor or package manager.
 
@@ -73,6 +84,7 @@ The optional [publishing guide](references/publish-evidence.md) covers `gh --att
 It explains upload access, Markdown URL replacement, video placement, and recovery after partial failures.
 
 The local formatter prepares Before/After tables, previews, and standalone videos from freshly validated captures.
+It rejects byte-identical before/after pairs unless `"expect_identical": true` is explicitly set, carries feature/entry and git checkout provenance into the rendered section, and validates freshness when `--checkout` is passed.
 It replaces one marked evidence section while preserving unrelated PR text.
 For an existing PR it reads the description itself, never prints it, and publishes only with `--publish`.
 PR evidence goes in the description; comments are not used as upload storage.

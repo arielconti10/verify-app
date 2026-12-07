@@ -38,17 +38,20 @@ Unchecked items are proposed work, not release commitments.
 
 - [x] Discover the actual application root, runtime, startup commands, readiness checks, and current address.
 - [x] Reuse existing verification procedures and feature maps.
-- [x] Write feature maps in a fixed format with sub-feature IDs, entry points, driving steps, and gotchas.
-- [x] Exercise every mapped entry point of a changed sub-feature or report it as not run.
-- [x] Label artifacts with their sub-feature ID and entry point.
-- [x] Create a project procedure when missing, using repository conventions and available tools.
-- [x] Keep setup in the task report when the task is read-only.
-- [x] Check startup commands for installations, migrations, workers, and shared-resource writes.
+- [x] Write feature maps in a fixed format with sub-feature IDs, entry points, `Sync commit` tracking, driving steps, and gotchas.
+- [x] Provide a maintenance workflow (`references/maintain-verification.md`) that diffs from `Sync commit`, audits source drift, runs a mandatory live pass, and separates doc drift, harness gaps, and product regressions.
+- [x] Exercise every mapped entry point of a changed sub-feature or report it as not run, without weakening journeys when seed preconditions are missing.
+- [x] Label artifacts with their sub-feature ID and entry point (in reports and optionally inside `capture.json` via `--feature` / `--entry`).
+- [x] Create a project procedure when missing, using repository conventions and available tools, and disclose stand-in environment limits.
+- [x] Keep plain verification checks non-mutating on repository files by default (report drift and traps instead of editing docs unless setup, maintenance, or doc updates are requested), and keep setup in the task report when the task is read-only.
+- [x] Check startup commands for installations, migrations, workers, and shared-resource writes, confirming usable readiness rather than port availability alone.
+- [x] Re-run health checks after unexpected failures and reset or relaunch on wedged UI state.
 - [x] Identify shared dependencies, caches, databases, accounts, and processes before assuming isolation.
-- [x] Exercise real public interfaces and inspect observable results, errors, and relevant failed requests.
+- [x] Exercise real public interfaces, prove baseline failure for bug fixes, and inspect observable results, errors, and relevant failed requests.
 - [x] Check persistence through reload or another public view when the expected behavior includes saved state.
 - [x] Record mock boundaries and the claims they cannot support.
 - [x] Stop only owned sessions and processes; retain evidence after cleanup.
+- [x] Ship a portable companion skill (`skills/verify-formal/`) for formally verifying high-risk invariants and auditing formal verification drift from `Sync commit`.
 
 ### Project procedure
 
@@ -72,8 +75,9 @@ Do not install dependencies when prohibited or repeat consequential actions mere
 - [x] Use a 1440 × 900 viewport at scale 2, with 2880 × 1800 output.
 - [x] Record H.264 video with yuv420p at 60 fps, without audio.
 - [x] Check origin, viewport, scale, font readiness, and visible image readiness around capture.
-- [x] Validate recorded hashes, decoding, dimensions, media settings, and capture completion.
-- [x] Reject missing, changed, extra, empty, incomplete, or unsupported media.
+- [x] Validate recorded hashes, decoding, dimensions, media settings, optional git checkout provenance (`--checkout`), optional feature/entry metadata, and capture completion.
+- [x] Reject missing, changed, extra, empty, incomplete, stale (when checked against `--checkout`), or unsupported media.
+- [x] Reject unexpected byte-identical before/after pairs in `format_evidence.py` unless `expect_identical: true` is declared (and reject differing pairs when `expect_identical: true`).
 - [x] Require a fresh successful validation immediately before sharing and use only accepted files.
 - [x] Keep screenshot quality, video quality, and application results as separate judgments.
 - [x] Require a declared capture and validation procedure for unsupported tools, devices, or formats.
@@ -144,8 +148,8 @@ Do not report publication as verified from an upload exit code alone.
 - [ ] Test route selection from representative diffs, including shared components and new routes.
 - [ ] Test address discovery with changed deployment URLs, base paths, locales, and query state.
 - [ ] Test equivalent state across revisions, including accounts, feature flags, seeded data, and scroll position.
-- [ ] Detect or explain comparisons with different framing, scale, content, or unexpected identical images.
-- [ ] Repeat affected captures when later code changes invalidate their evidence.
+- [ ] Detect or explain comparisons with different framing, scale, or content (byte-identical pairs are checked in `format_evidence.py`).
+- [ ] Automatically re-capture affected flows when later code changes invalidate their evidence (`evidence.py check --checkout` and `format_evidence.py --checkout` detect stale captures).
 
 These decisions currently rely on agent instructions and judgment. They are not automatic checks in the helpers.
 
@@ -177,8 +181,8 @@ Static scores are diagnostic signals. Do not remove useful checks or tests merel
 
 ## Verification and completion
 
-The capture-helper and formatter suites contain 39 tests: 22 capture-helper tests and 17 formatter tests.
-Coverage includes acceptance and rejection, capture completion, media decoding, locking, body preservation, formatter error paths,
+The bundled script suites contain 63 tests: 26 capture-helper tests, 22 formatter tests, 12 demo-cut tests, and 3 demo-join tests.
+Coverage includes acceptance and rejection, git checkout provenance and staleness detection, feature/entry metadata validation, identical-pair checks, capture completion, media decoding, locking, body preservation, formatter error paths,
 and publication against a stand-in for gh that checks the existing description is never printed.
 Media tests need FFmpeg and ffprobe; skipped tests must remain visible in the result.
 
@@ -208,8 +212,10 @@ A blocked or failed task can be reported completely without being described as v
 - [Skill instructions](SKILL.md)
 - [Project setup](references/project-setup.md)
 - [Feature map format](references/feature-map.md)
+- [Maintain project verification](references/maintain-verification.md)
 - [Browser evidence](references/browser-evidence.md)
 - [Video recording and review](references/natural-recording.md)
 - [Evidence formatting and GitHub publishing](references/publish-evidence.md)
+- [Formal verification companion skill](skills/verify-formal/SKILL.md)
 - [Capture helper](scripts/evidence.py)
 - [Evidence formatter](scripts/format_evidence.py)

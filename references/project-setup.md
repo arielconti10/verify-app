@@ -35,11 +35,12 @@ Use the project runner or Python. Preserve working validation commands.
 
 Use commands, routes, and selectors established from the project. Mark unresolved steps as unverified.
 
-- **Launch:** preparation, startup, readiness, and ownership of started processes.
-- **Health:** read-only checks for the intended build, address, services, and sign-in state.
+- **Launch:** preparation, startup, readiness, and ownership of started processes. Launch must reach a usable state from an empty data directory, including migrations and seed data. Ready means usable, not merely listening on a port: a database or server check can answer while init scripts still run.
+- **Health:** read-only doctor check for the intended build, address, ownership, services, data directory, and sign-in state. Re-run it whenever behavior looks off or after any failed drive.
 - **Actions:** public user paths with stable selectors, routes, flags, or terminal prompts.
 - **Evidence:** expected and observed results, output paths, capture and validation commands.
 - **Cleanup:** stop owned resources and retain evidence. Identify shared resources that must remain running.
+- **Helpers:** make any script shipped with the procedure executable and show its exact invocation in the procedure body.
 
 For short-lived commands, document preparation and each invocation.
 
@@ -59,7 +60,8 @@ Give each sub-feature a stable ID. Include relevant alternate entry points. Keep
 Execute the procedure on one representative feature within the authorized scope.
 Check startup, health, interaction, result, evidence validation, and cleanup. Confirm that evidence remains afterward.
 For managed media, require a fresh successful `check` before accepting files.
-Record the tested feature and remaining gaps. Never present an unexecuted procedure as verified.
+Record the tested feature, the `Sync commit` in `features/README.md`, and remaining gaps. Never present an unexecuted procedure as verified.
+If you prove the procedure in a stand-in environment (such as a container instead of a fresh VM, or a local stack instead of a remote one), list every setup step the stand-in provided that the real target will not. Those steps remain unverified until a run on the real target covers them.
 Follow the scope and cleanup rules in SKILL.md after failures.
 Update invalid steps and repeat affected checks. Record traps found during a run in that feature's `Gotchas`.
-Schedule maintenance only when requested.
+To audit a drifted procedure or feature map later, follow [maintain project verification](maintain-verification.md). Schedule recurring maintenance only when requested.

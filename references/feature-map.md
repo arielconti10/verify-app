@@ -8,8 +8,9 @@ Keep it next to the project procedure. Launch, health, capture, and cleanup comm
 Write `features/README.md` with:
 
 - A link to the project procedure and the shared state every recipe starts from.
+- A `Sync commit:` line naming the commit SHA where the map was last confirmed against the application.
 - Map conventions that apply to every feature, such as preferred selectors or output flags.
-- One line per feature file, naming the entry points it covers.
+- One line per feature file, naming the entry points it covers and, when helpful, its covered source paths.
 
 ## Feature file
 
@@ -18,9 +19,11 @@ Start with an H1 title and one paragraph describing the user-visible behavior. T
 1. `Sub-features`: short stable IDs, one line each. Prefix them with the feature, such as `tag-add`. Reports use these IDs.
 2. `How to get to it (user POV)`: every user entry point, including shortcuts, menus, and commands.
 3. `Driving it with <tool>`: a `Preconditions:` list, then one bullet per step. Each bullet pairs the user action with the exact command and the observable result.
-4. `Gotchas`: traps that waste or invalidate a run. Add new ones when a run finds them.
+4. `Gotchas`: traps that waste or invalidate a run. Add new ones during setup, maintenance, or when asked to update the map.
 
 Name user paths, stable handles, required state, commands, and observable results. Leave implementation details out.
+If seed data lacks a precondition a journey needs, report a failure (and record the gap in `Gotchas` when updating the map). Never weaken the journey to make it pass.
+When maintaining an existing map, follow [maintain project verification](maintain-verification.md) and advance `Sync commit` only after live coverage confirms the map matches the code.
 
 ## Example
 
