@@ -5,11 +5,11 @@ A reusable skill for coding agents that verify application behavior through real
 ## What it does
 
 - Discovers project startup commands, available tools, authentication requirements, and shared resources.
-- Creates a project verification procedure when one is missing, and audits existing procedures and feature maps against drift.
-- Maintains a feature map with sub-feature IDs, entry points, `Sync commit` tracking, and gotchas, so later runs report coverage by ID.
+- Creates a project verification procedure when one is missing, keeps plain verification checks non-mutating on repository docs by default, and audits existing procedures and feature maps against drift.
+- Maintains a feature map with one file per feature, sub-feature IDs, entry points, `Sync commit` tracking, and gotchas, so later runs report coverage by ID.
 - Checks browser flows, CLI commands, APIs, and other public interfaces.
-- Captures tamper-checked evidence with optional git checkout provenance, sub-feature labels, and identical-pair detection, separating observed results from untested claims.
-- Preserves evidence when test sessions and processes stop.
+- Captures tamper-checked evidence with optional git checkout provenance, sub-feature labels, blank/frozen media and scroll/pathname checks, and byte/visual identical-pair rejection, separating observed results from untested claims.
+- Stops only owned test sessions and processes (confirming each exited) while preserving evidence.
 - Ships a companion [verify-formal](skills/verify-formal/SKILL.md) skill for invariants that user-path driving rarely reaches (concurrency races, retries, leases, state machines, parsers, and unsafe code).
 
 Start with [SKILL.md](SKILL.md). Project setup instructions are in [references/project-setup.md](references/project-setup.md).
@@ -45,12 +45,12 @@ Install `verify-app` with the [skills](https://skills.sh) CLI:
 npx skills add arielconti10/verify-app
 ```
 
-To install the companion `verify-formal` skill as well (or by itself):
+To install both `verify-app` and the companion `verify-formal` skill (or `verify-formal` by itself):
 
 ```sh
 npx skills add arielconti10/verify-app --full-depth
 # or only verify-formal:
-npx skills add arielconti10/verify-app/skills/verify-formal
+npx skills add arielconti10/verify-app --skill verify-formal
 ```
 
 Or copy this repository (or `skills/verify-formal/`) into the skill directory supported by your coding agent. Keep supporting files beside each `SKILL.md`.
@@ -76,7 +76,7 @@ Run its validator immediately before sharing and use only returned files.
 Other tools and mobile capture need a declared procedure with validation checks. Missing validation remains incomplete.
 
 See [browser evidence](references/browser-evidence.md) for commands and limits.
-File validation checks media settings and integrity. It does not prove application correctness, sharpness, or smooth motion.
+File validation checks media settings, integrity, optional git checkout freshness (`--checkout`), scroll/pathname framing measurements, and visual signal (warning on blank/uniform screenshots or frozen videos; pass `--reject-blank` to fail on blank screenshots). It does not prove application correctness, sharpness, or smooth motion.
 
 ## Publish evidence with GitHub CLI
 
@@ -84,7 +84,7 @@ The optional [publishing guide](references/publish-evidence.md) covers `gh --att
 It explains upload access, Markdown URL replacement, video placement, and recovery after partial failures.
 
 The local formatter prepares Before/After tables, previews, and standalone videos from freshly validated captures.
-It rejects byte-identical before/after pairs unless `"expect_identical": true` is explicitly set, carries feature/entry and git checkout provenance into the rendered section, and validates freshness when `--checkout` is passed.
+It rejects byte-identical and visually identical before/after pairs unless `"expect_identical": true` is explicitly set, warns on blank screenshots, frozen videos, `change`-pair scroll/pathname mismatches, and large framing shifts, carries feature/entry and git checkout provenance into the rendered section, and validates freshness when `--checkout` is passed.
 It replaces one marked evidence section while preserving unrelated PR text.
 For an existing PR it reads the description itself, never prints it, and publishes only with `--publish`.
 PR evidence goes in the description; comments are not used as upload storage.
@@ -95,7 +95,7 @@ PR evidence goes in the description; comments are not used as upload storage.
 python3 -m unittest discover -s scripts -p 'test_*.py'
 ```
 
-Media tests require FFmpeg and ffprobe. The suite reports skipped media tests if those tools are absent.
+Media tests require FFmpeg and ffprobe (all 67 tests and Markdown link checks run in GitHub Actions CI with FFmpeg installed). The suite reports skipped media tests if those tools are absent.
 
 For helper coverage, install Coverage.py in a separate tool environment, then run:
 

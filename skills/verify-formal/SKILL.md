@@ -37,7 +37,7 @@ Prefer a tool the repository's developers can install and rerun cleanly. Explain
 Hold every check to seven rules:
 
 1. **True to the code.** Map every model action, state variable, or proof assumption to concrete `file:line` code a reviewer can open. One indivisible step in the verification must correspond to one indivisible step in the code. Use the repository's own nouns.
-2. **Able to fail.** A check you have never seen fail proves nothing. Demonstrate every property failing on a broken variant of the code it guards (such as a removed guard, skipped lock check, or reordered write).
+2. **Able to fail.** A check you have never seen fail proves nothing. Demonstrate every property failing on an isolated broken variant outside tracked product source (such as a broken model variant, wrapper, or temporary copy in `/tmp` with a removed guard or skipped lock check), or on an existing real bug in the code it guards. Never edit tracked product source files to inject a break.
 3. **Findings stay findings.** When current code violates the property, report the counterexample in the code's words. Never weaken the property or model to obtain a pass, and never edit product code unless authorized.
 4. **Honest about scope.** State what is checked, exact bounds and assumptions, and what is excluded. A pass covers only the stated model or bound, never the whole system.
 5. **Readable without the tool.** Express the property in one plain sentence and the harm in one plain sentence. Tell each counterexample as a short sequence of steps in the code's words. If you include a Mermaid statechart or proof diagram, derive it directly from checker output and never hide broken states, unproven gaps (`sorry`), unchecked native code, or custom axioms.
@@ -62,11 +62,11 @@ Include, grounded in real repository paths and commands with no placeholders:
 
 Follow the generated procedure once as a cold reader would:
 
-1. Introduce a small scratch break in the real code that violates the guarded property (or model its broken variant when checking a design model) and run the procedure's command. Confirm it catches the break.
-2. Revert the scratch break completely.
-3. Rerun the command and confirm it returns to baseline (passing, or failing only on findings you will report).
+1. When current code passes, run the check against an isolated broken variant outside tracked product source (a broken model variant, wrapper, or temporary copy in `/tmp`) that violates the guarded property and confirm the check catches it. Never edit tracked product source files to test a break.
+2. Remove the temporary broken variant completely.
+3. Rerun the command against the untouched codebase and confirm it returns to baseline (passing, or failing only on findings you will report).
 
-If the procedure misses the break or a step fails to run, fix the procedure or verification, not the scratch break.
+If the procedure misses the break or a step fails to run, fix the procedure or verification, not product source.
 Confirm no scratch files or tool caches remain in tracked source.
 
 ## Maintain after code changes
