@@ -23,13 +23,14 @@ Otherwise, read [discover targets](references/discover-targets.md) first to scan
 
 ## Let the question choose the tool
 
-Read [tool selection](references/tool-selection.md) and pick the lowest-cost tool from the decision matrix and per-stack default ladder that answers the exact question:
+Read [tool selection](references/tool-selection.md) and pick the lowest-cost **exhaustive or mathematical** verification tool that answers the exact question:
 
-- **Bad event ordering or concurrency interleavings:** use TLA+ with TLC when available, or a deterministic bounded BFS / stateful property checker (`hypothesis` in Python, `fast-check` or Node.js BFS in JS/TS) directly against the real code when TLA+ is unavailable or installs are prohibited.
-- **Every-input code properties** (memory safety, overflow, parser bounds, data-structure invariants): use a code-level verifier matching the language (`kani`, `cbmc`) or property/fuzz testing (`hypothesis`, `fast-check`, `proptest`, `go test -fuzz`) directly over real code.
-- **Properties that must hold at every size** (unbounded induction): use a proof assistant such as Lean 4.
+- **Bad event ordering, retries, leases, or concurrency interleavings (any language — TypeScript, Python, Go, Rust, etc.):** use **TLA+ with TLC** (or Apalache/SPIN) over a small design model mapped line-for-line to real code, or a **100% exhaustive bounded BFS state-space explorer** directly over the real code when verifying a small finite state machine without extra runtimes.
+- **Every-input code safety, arithmetic, or symbolic constraints:** use a code-level formal verifier (**Kani** for Rust, **CBMC/ESBMC** for C/C++, **Dafny**) or an SMT solver (**Z3**).
+- **Properties that must hold at every size (unbounded induction):** use a proof assistant (**Lean 4**, Rocq/Coq).
 
-Prefer a tool already installed in the repository (or its zero-install fallback) so developers can rerun it cleanly. Explain why you chose it.
+Do not substitute randomized property-based testing or fuzzing (such as `Hypothesis`, `fast-check`, or `proptest`) and call it formal verification — sampling random runs does not prove bugs are absent.
+Check which formal tools are installed first. If the required tool is missing, show the user the minimal install command and offer to install it (asking before installing unless already authorized). If the user declines installation (or installs are prohibited) and neither an already-installed formal solver nor a 100% exhaustive bounded state-space check can genuinely answer the question, stop and state clearly that formal verification is not possible without the required tool. Explain why you chose your tool or why the check is blocked.
 
 ## Quality bar
 

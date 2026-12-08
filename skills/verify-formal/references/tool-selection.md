@@ -1,35 +1,41 @@
 # Choose a formal verification tool
 
-Match the tool to the failure mode. Do not pick a heavyweight prover when a small model check or property test answers the question faster and closer to real code.
+Match the tool to the failure mode using **exhaustive or mathematical** verification only.
+Do not substitute randomized property-based testing or fuzzing (`Hypothesis`, `fast-check`, `proptest`, `go test -fuzz`) under the name of formal verification — sampling random runs can find bugs, but a pass does not prove bugs are absent.
 
 ## Decision matrix
 
-| Question | Recommended tool | What a pass establishes | Key limits to report |
+| Question | Formal tool | What a pass establishes | Key limits to report |
 | --- | --- | --- | --- |
-| Can concurrent actors, retries, crashes, or message reorderings reach a bad state? | **TLA+ with TLC** (or Apalache for symbolic bounds) | Every reachable state and interleaving within stated constants and bounds satisfies every `INVARIANT` and `PROPERTY`. | Covers the abstracted model and constant bounds, not unmodeled runtime details; bug paths must be replayed against real code. |
-| Does real code satisfy safety, arithmetic, panic-freedom, or invariant rules for all inputs up to a bound? | **Code-level verifier** matching the language (e.g., Kani for Rust, CBMC/ESBMC for C, Dafny, Z3/SMT harness) | Every input within loop/input bounds obeys the checked assertions on the actual implementation. | Loop unwind bounds, stubbed externals, and unmodeled I/O stay outside the guarantee. |
-| Does a parser, encoder, reducer, or pure algorithm uphold an invariant in a language without a code-level verifier? | **Property-based or fuzz testing** on the real code (e.g., Hypothesis, fast-check, proptest, go test fuzz) | Tested invariants hold across thousands of generated and shrunk inputs against real code. | Exhaustive only over finite small domains; does not prove absence of rare unreached inputs, so state generator bounds and seed/example counts. |
-| Must a core invariant hold for all sizes with no finite bound? | **Proof assistant** (e.g., Lean 4, Rocq/Coq) | Machine-checked mathematical proof for arbitrary sizes under stated axioms. | Proof covers the formalized definition; flag any `sorry`, open goal, unchecked native evaluation (`native_decide`), or custom axiom as an audit finding. |
+| Can concurrent actors, retries, leases, crashes, or message reorderings reach a bad state? (Works for **any** language, including TypeScript, Python, Go, Rust, Java) | **TLA+ with TLC** (or Apalache / SPIN / Alloy) | Every reachable state and interleaving within stated constants and bounds satisfies every `INVARIANT` and `PROPERTY`. | Covers the abstracted model and constant bounds, not unmodeled runtime details; replay every counterexample against real code. |
+| Can a small finite in-memory state machine reach a bad state in real code (without needing a separate modeling language)? | **Exhaustive bounded BFS/DFS explorer** in the repo's language (zero random sampling) | 100% of reachable states and action sequences up to the exact stated depth and domain bounds satisfy every invariant directly on the real code. | Exhaustive only within the stated finite depth, actors, and values; larger domains stay uncovered. |
+| Does real code or a constraint system obey safety, arithmetic, panic-freedom, or policy invariants for all inputs up to a bound? | **Kani** (Rust), **CBMC / ESBMC** (C/C++), **Dafny**, or **Z3 / SMT-LIB** (any language) | Every input within loop, bitwidth, or symbolic bounds obeys every assertion. | Loop unwind bounds, stubbed externals, and unmodeled I/O stay outside the guarantee. |
+| Must a core invariant hold for all sizes with no finite bound? | **Lean 4** (or Rocq/Coq) | Machine-checked mathematical proof for arbitrary sizes under stated axioms. | Covers the formalized definition; flag any `sorry`, open goal, unchecked native evaluation (`native_decide`), or custom axiom as an audit finding. |
 
-## Default stack ladder
+## Missing tools and installation
 
-Prefer tools already installed in the repository, or the zero-install fallback when extra runtimes are unavailable or package installation is prohibited:
+Check what is already installed (`tlc` or `java` + `tla2tools.jar`, `z3`, `kani`, `cbmc`, `lean`) before choosing.
 
-| Stack or problem | Default tool | Zero-install fallback |
-| --- | --- | --- |
-| Python (stateful or pure) | `hypothesis` (`RuleBasedStateMachine` / `@given`) | Stdlib Python bounded BFS or randomized state explorer |
-| TypeScript / JavaScript | `fast-check` (`fc.modelRun` / `fc.property`) | Zero-dependency Node.js bounded BFS state explorer |
-| Rust | `kani` (bounded model checking) or `proptest` | `cargo test` bounded state explorer |
-| C / C++ | `cbmc` or `esbmc` | Small C test driver over bounded states |
-| Go | `go test -fuzz` or `rapid` | `go test` bounded state explorer |
-| Cross-service / distributed protocol | **TLA+ with TLC** (when Java + TLC are installed) | Deterministic bounded BFS state explorer in the repo's language |
-| Unbounded induction proof | **Lean 4** (or Rocq/Coq) | Bounded check above, stating finite-bound limits explicitly |
+| Tool | Typical install command (macOS / Linux) |
+| --- | --- |
+| **TLA+ / TLC** (any language) | Java (`mise use -g java@temurin-21` or `brew install openjdk`) + `tla2tools.jar` from `tlaplus/tlaplus` releases |
+| **Z3** (SMT solver, any language) | `brew install z3` or `apt-get install z3` (and optionally `z3-solver` for Python bindings) |
+| **Kani** (Rust) | `cargo install --locked kani-verifier && cargo kani setup` |
+| **CBMC** (C/C++) | `brew install cbmc` or `apt-get install cbmc` |
+| **Lean 4** (unbounded proofs) | Install `elan` (`curl https://elan.lean-lang.org/elan-init.sh -sSf \| sh`) |
+
+Follow this rule whenever the required tool is missing:
+
+1. **Offer to install:** tell the user which formal tool fits the invariant, why it is needed, and the exact install command. Ask before installing unless installation is already authorized.
+2. **If the user declines (or installation is prohibited):**
+   - If an already-installed formal solver (such as `z3`) or a **100% exhaustive** bounded BFS/DFS state-space check (visiting every reachable state within a stated finite bound — zero random sampling) genuinely answers the exact question, you may run that and state its exact finite bound.
+   - Otherwise, **stop and state clearly that formal verification is not possible without installing the required tool.** You may note in one sentence that randomized property-based testing is a separate, non-formal testing option if they want fuzzing instead, without running or labeling it as formal verification.
 
 ## Reproducibility rules
 
-- Pin or record the exact tool version (for example, TLC/Java version, Kani version, Lean `lean-toolchain` version, or package lock version).
+- Pin or record the exact tool version (for example, TLC/Java version, Z3 version, Kani version, Lean `lean-toolchain`, or runtime version).
 - Wrap invocation in one command that writes scratch states, build caches (such as `.lake/` or `states/`), and traces outside tracked source files.
-- Keep default bounds small enough for routine reruns on relevant changes; document larger bounds separately if needed for deep sweeps.
+- Keep default bounds small enough for routine reruns on relevant changes (seconds, not minutes); document larger bounds separately if needed for deep sweeps.
 
 ## Human-readable evidence and diagrams
 
