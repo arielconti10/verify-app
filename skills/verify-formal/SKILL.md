@@ -1,6 +1,6 @@
 ---
 name: verify-formal
-description: Formally verify high-risk invariants that tests and user-path checks rarely reach (races, retries, leases, state machines, parsers, unsafe code) and keep verification aligned as code changes. Use when creating, running, or auditing project-local formal verification checks.
+description: Formally verify high-risk invariants that tests and user-path checks rarely reach (races, retries, leases, state machines, parsers, unsafe code), discover which flows in a codebase warrant formal checks, and keep verification aligned as code changes. Use when choosing formal targets, creating, running, or auditing project-local formal verification checks.
 ---
 
 # Formally verify a codebase invariant
@@ -19,7 +19,7 @@ The report must let a reviewer trust and act on the result without learning the 
 
 Inspect the repository first. Ask the user only for facts you cannot observe.
 If the user named a subsystem, invariant, or bug, start there.
-Otherwise, pick the strongest high-harm, test-unreachable promise in the codebase, not the easiest piece to model.
+Otherwise, read [discover targets](references/discover-targets.md) first to scan for high-risk coordination hot spots, filter out easy CRUD/UI decoys, rank the top 1–3 candidates, and either recommend them (for discovery requests) or start with #1 (for setup requests).
 
 ## Let the question choose the tool
 
@@ -83,4 +83,4 @@ State clearly:
 - The single rerun command and the `Sync commit` SHA.
 - The mutation break used to prove the check can fail.
 - Any findings in plain words: counterexample steps in code terms, real-code replay result, and 1-sentence harm.
-- What remains uncovered. Suggest a second target only when a close runner-up clearly warrants one.
+- What remains uncovered. Suggest 1–2 high-harm runner-up targets when warranted, and when you chose the target via discovery, briefly note which low-risk categories (such as CRUD, UI, or pure utilities) were skipped.
