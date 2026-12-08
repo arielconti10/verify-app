@@ -23,14 +23,13 @@ Otherwise, pick the strongest high-harm, test-unreachable promise in the codebas
 
 ## Let the question choose the tool
 
-Read [tool selection](references/tool-selection.md) and pick the lowest-cost tool that answers the exact question:
+Read [tool selection](references/tool-selection.md) and pick the lowest-cost tool from the decision matrix and per-stack default ladder that answers the exact question:
 
-- **Bad event ordering or concurrency interleavings:** use a model checker over a small design model. TLA+ with TLC is the default in any language.
-- **Every-input code properties** (memory safety, overflow, parser bounds, data-structure invariants): use a verifier that checks the real code directly.
-- **No code-level verifier exists for the language:** state that explicitly and test the real code with generated inputs (property-based or fuzz testing) rather than hand-modeling a pure function.
+- **Bad event ordering or concurrency interleavings:** use TLA+ with TLC when available, or a deterministic bounded BFS / stateful property checker (`hypothesis` in Python, `fast-check` or Node.js BFS in JS/TS) directly against the real code when TLA+ is unavailable or installs are prohibited.
+- **Every-input code properties** (memory safety, overflow, parser bounds, data-structure invariants): use a code-level verifier matching the language (`kani`, `cbmc`) or property/fuzz testing (`hypothesis`, `fast-check`, `proptest`, `go test -fuzz`) directly over real code.
 - **Properties that must hold at every size** (unbounded induction): use a proof assistant such as Lean 4.
 
-Prefer a tool the repository's developers can install and rerun cleanly. Explain why you chose it.
+Prefer a tool already installed in the repository (or its zero-install fallback) so developers can rerun it cleanly. Explain why you chose it.
 
 ## Quality bar
 
@@ -46,17 +45,18 @@ Hold every check to seven rules:
 
 ## Save the project verification procedure
 
-Reuse an existing project formal-verification procedure when one exists.
-Otherwise, create a dedicated portable procedure file in the repository's skill directory (with YAML `name` and `description` frontmatter) or in ordinary Markdown (for example, `verification/FORMAL.md`) rather than appending to the root `README.md`.
-If the task is read-only, keep the procedure in the task report instead of writing repository files.
+Reuse an existing project formal-verification layout when one exists.
+Otherwise, save two artifacts under `verification/` (or a repository skill directory with YAML `name` and `description` frontmatter) rather than appending to the root `README.md`:
 
-Include, grounded in real repository paths and commands with no placeholders:
+1. **A standalone runnable checker** (for example, `verification/check_<target>.py`, `verification/check_<target>.mjs`, or `verification/<target>.tla`) that exits nonzero on an invariant violation. Do not leave verification only in one-off inline shell commands.
+2. **A dedicated procedure doc** (default `verification/FORMAL.md`) with these five H2 sections in order, grounded in real repository paths and commands with no placeholders:
+   - `Property and harm`: plain-language promise and one-sentence harm if broken.
+   - `Coverage and sync commit`: covered files, functions (`file:line`), guarded shared state, and `Sync commit: <sha>`.
+   - `Tool and command`: exact tool version and single rerun command executing the standalone checker cleanly (writing scratch outputs outside tracked source).
+   - `Bounds and assumptions`: exact bounds, assumptions, and what remains uncovered.
+   - `Interpreting failures`: how to replay a counterexample step-by-step against real code, update from source before rerunning, re-prove ability to fail on an isolated variant, and advance `Sync commit` only after confirming fidelity at the new commit.
 
-- **Scope and property:** plain-language promise, harm if broken, bounds, and assumptions.
-- **Coverage record:** covered files, functions, guarded state, and `Sync commit` SHA.
-- **Tool and command:** exact version requirement and single command to run the check cleanly (writing scratch outputs outside tracked source).
-- **Interpreting failures:** how to replay a counterexample step-by-step against real code to distinguish a real bug from a modeling error.
-- **Update discipline:** update the verification from source before rerunning, re-prove ability to fail after edits, and advance `Sync commit` only after confirming fidelity at the new commit.
+If the task is read-only, keep the checker design and procedure in the task report instead of writing repository files.
 
 ## Prove before handoff
 

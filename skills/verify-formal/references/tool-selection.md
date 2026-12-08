@@ -11,6 +11,20 @@ Match the tool to the failure mode. Do not pick a heavyweight prover when a smal
 | Does a parser, encoder, reducer, or pure algorithm uphold an invariant in a language without a code-level verifier? | **Property-based or fuzz testing** on the real code (e.g., Hypothesis, fast-check, proptest, go test fuzz) | Tested invariants hold across thousands of generated and shrunk inputs against real code. | Exhaustive only over finite small domains; does not prove absence of rare unreached inputs, so state generator bounds and seed/example counts. |
 | Must a core invariant hold for all sizes with no finite bound? | **Proof assistant** (e.g., Lean 4, Rocq/Coq) | Machine-checked mathematical proof for arbitrary sizes under stated axioms. | Proof covers the formalized definition; flag any `sorry`, open goal, unchecked native evaluation (`native_decide`), or custom axiom as an audit finding. |
 
+## Default stack ladder
+
+Prefer tools already installed in the repository, or the zero-install fallback when extra runtimes are unavailable or package installation is prohibited:
+
+| Stack or problem | Default tool | Zero-install fallback |
+| --- | --- | --- |
+| Python (stateful or pure) | `hypothesis` (`RuleBasedStateMachine` / `@given`) | Stdlib Python bounded BFS or randomized state explorer |
+| TypeScript / JavaScript | `fast-check` (`fc.modelRun` / `fc.property`) | Zero-dependency Node.js bounded BFS state explorer |
+| Rust | `kani` (bounded model checking) or `proptest` | `cargo test` bounded state explorer |
+| C / C++ | `cbmc` or `esbmc` | Small C test driver over bounded states |
+| Go | `go test -fuzz` or `rapid` | `go test` bounded state explorer |
+| Cross-service / distributed protocol | **TLA+ with TLC** (when Java + TLC are installed) | Deterministic bounded BFS state explorer in the repo's language |
+| Unbounded induction proof | **Lean 4** (or Rocq/Coq) | Bounded check above, stating finite-bound limits explicitly |
+
 ## Reproducibility rules
 
 - Pin or record the exact tool version (for example, TLC/Java version, Kani version, Lean `lean-toolchain` version, or package lock version).
