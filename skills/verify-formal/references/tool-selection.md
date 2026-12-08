@@ -1,7 +1,7 @@
 # Choose a formal verification tool
 
-Match the tool to the failure mode using **exhaustive or mathematical** verification only.
-Do not substitute randomized property-based testing or fuzzing (`Hypothesis`, `fast-check`, `proptest`, `go test -fuzz`) under the name of formal verification — sampling random runs can find bugs, but a pass does not prove bugs are absent.
+Match the tool to the failure mode using **machine-checked exhaustive or mathematical** verification only.
+Do not substitute randomized property-based testing or fuzzing (`Hypothesis`, `fast-check`, `proptest`, `go test -fuzz`) **or a hand-written prose/manual proof** under the name of formal verification — sampling random runs does not prove bugs are absent, and a hand-written proof is not machine-checked.
 
 ## Decision matrix
 
@@ -29,7 +29,7 @@ Follow this rule whenever the required tool is missing:
 1. **Offer to install:** tell the user which formal tool fits the invariant, why it is needed, and the exact install command. Ask before installing unless installation is already authorized.
 2. **If the user declines (or installation is prohibited):**
    - If an already-installed formal solver (such as `z3`) or a **100% exhaustive** bounded BFS/DFS state-space check (visiting every reachable state within a stated finite bound — zero random sampling) genuinely answers the exact question, you may run that and state its exact finite bound.
-   - Otherwise, **stop and state clearly that formal verification is not possible without installing the required tool.** You may note in one sentence that randomized property-based testing is a separate, non-formal testing option if they want fuzzing instead, without running or labeling it as formal verification.
+   - Otherwise, **stop cleanly as `blocked` without writing a manual proof file (such as `PROOF.md`), state clearly that machine-checked formal verification is not possible without installing the required tool, and include the exact install command** (for example, `elan` for Lean 4). You may note in one sentence that randomized property-based testing is a separate, non-formal testing option if they want fuzzing instead, without running or labeling it as formal verification.
 
 ## Reproducibility rules
 

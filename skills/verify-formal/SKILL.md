@@ -1,6 +1,6 @@
 ---
 name: verify-formal
-description: Formally verify high-risk invariants that tests and user-path checks rarely reach (races, retries, leases, state machines, parsers, unsafe code), discover which flows in a codebase warrant formal checks, and keep verification aligned as code changes. Use when choosing formal targets, creating, running, or auditing project-local formal verification checks.
+description: Formally verify high-risk invariants and unbounded formal proofs using machine-checked tools (TLA+/TLC, Z3, Kani, CBMC, Lean 4, Rocq), discover which flows in a codebase warrant formal checks, and keep verification aligned as code changes. Use for any formal verification, model checking, or unbounded proof request — including when choosing targets, checking missing tools, or handling declined installs.
 ---
 
 # Formally verify a codebase invariant
@@ -29,8 +29,8 @@ Read [tool selection](references/tool-selection.md) and pick the lowest-cost **e
 - **Every-input code safety, arithmetic, or symbolic constraints:** use a code-level formal verifier (**Kani** for Rust, **CBMC/ESBMC** for C/C++, **Dafny**) or an SMT solver (**Z3**).
 - **Properties that must hold at every size (unbounded induction):** use a proof assistant (**Lean 4**, Rocq/Coq).
 
-Do not substitute randomized property-based testing or fuzzing (such as `Hypothesis`, `fast-check`, or `proptest`) and call it formal verification — sampling random runs does not prove bugs are absent.
-Check which formal tools are installed first. If the required tool is missing, show the user the minimal install command and offer to install it (asking before installing unless already authorized). If the user declines installation (or installs are prohibited) and neither an already-installed formal solver nor a 100% exhaustive bounded state-space check can genuinely answer the question, stop and state clearly that formal verification is not possible without the required tool. Explain why you chose your tool or why the check is blocked.
+Do not substitute randomized property-based testing or fuzzing (such as `Hypothesis`, `fast-check`, or `proptest`) **or a hand-written prose/manual proof** (such as writing a manual `PROOF.md`) and present it as formal verification — neither random sampling nor an unverified English proof is machine-checked formal verification.
+Check which formal tools are installed first. If the required tool is missing, show the user the minimal install command and offer to install it (asking before installing unless already authorized). If the user declines installation (or installs are prohibited) and neither an already-installed formal solver nor a 100% exhaustive bounded state-space check can genuinely answer the question, **stop cleanly as `blocked` without writing a manual proof file**: state clearly that machine-checked formal verification is not possible without installing the required tool, and give the exact install command so the user can enable it later. Explain why you chose your tool or why the check is blocked.
 
 ## Quality bar
 
